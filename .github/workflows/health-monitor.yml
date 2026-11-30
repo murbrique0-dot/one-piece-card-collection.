@@ -1,0 +1,46 @@
+name: TON STUDIO cloud health monitor
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check published projects
+        id: check
+        shell: bash
+        run: |
+          set +e
+          check_url() {
+            name="$1"
+            url="$2"
+            code=$(curl -L -sS -o /dev/null -w "%{http_code}" --max-time 25 "$url")
+            if [ "$code" -ge 200 ] && [ "$code" -lt 400 ]; then
+              echo "OK - $name ($code)"
+            else
+              echo "FAIL - $name ($code)"
+              echo "failure<<EOF" >> "$GITHUB_OUTPUT"
+              echo "$name : $url returned HTTP $code" >> "$GITHUB_OUTPUT"
+              echo "EOF" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          }
+          check_url "One Piece Card Collection" "https://murbrique0-dot.github.io/one-piece-card-collection.ch/"
+          check_url "CYCLE+ GitHub Pages" "https://murbrique0-dot.github.io/Cycle-plus-/"
+      - name: Open or update monitoring issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          body="A scheduled availability check failed. Review the TON STUDIO Actions run for details. This monitor does not change project code or publish updates."
+          existing=$(gh issue list --repo "$GH_REPO" --state open --search "in:title TON STUDIO monitoring alert" --json number --jq '.[0].number')
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh issue comment "$existing" --repo "$GH_REPO" --body "$body"
+          else
+            gh issue create --repo "$GH_REPO" --title "TON STUDIO monitoring alert" --body "$body"
+          fi
